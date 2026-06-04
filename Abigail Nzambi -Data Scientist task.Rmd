@@ -1,0 +1,304 @@
+---
+title: "Abigail Nzambi - Results Measurement Manager/Data Scientist Task"
+date: "5/24/2023"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+
+#Clear the memory
+rm(list  =  ls())
+options(scipen = 99999)
+set.seed(100)
+
+#knitting options
+knitr::opts_chunk$set(echo  =  T, warning  =  FALSE,message  =  FALSE, error = F,fig.align ='center', results = "asis")
+
+#loading packages
+load_install_packages <- function(x){
+  for (i in x ) {
+    if (suppressWarnings(suppressMessages(!require( i , character.only  =  TRUE )))) {
+      install.packages(i , dependencies  =  TRUE )
+      suppressWarnings(suppressMessages(require( i , character.only  =  TRUE )))
+    }
+  }
+}
+
+
+load_install_packages(c("tidyverse","readxl", "knitr","ggthemes","kableExtra","Hmisc","broom", "rlang", "batman"))
+
+```
+
+### reading in the data
+```{r}
+mc_data <- readxl::read_xlsx("D:/PERSONAL/JAD/Mercy Corps/Interview exercise.xlsx")
+```
+
+### getting a summary of the data
+```{r}
+print(kableExtra::kable_styling(knitr::kable(summary(mc_data),bootstrap_options=  "striped", full_width  =  F)))
+```
+### converting Identifier to character
+```{r}
+mc_data$Identifier <- as.character(mc_data$Identifier)
+```
+
+### renaming columns
+```{r}
+names(mc_data) <- gsub(" ", "_", names(mc_data))
+
+names(mc_data)[names(mc_data) == "Suucessful_Sales_USD"] <- "Successful_Sales_USD"
+```
+
+
+### checking for duplicates
+```{r}
+duplicated_entries <- mc_data[duplicated(mc_data$Identifier), ]
+```
+
+
+### replacing NA/s in Cost Price with 0 where orders are 0 in Jan, Feb, March, April
+```{r}
+mc_data$Cost_Price_January_2023 <- ifelse(mc_data$Orders_January_2023 == 0, 0, 
+                                            mc_data$Cost_Price_January_2023)
+mc_data$Cost_Price_February_2023 <- ifelse(mc_data$Orders_February_2023 == 0, 0, 
+                                            mc_data$Cost_Price_February_2023)
+mc_data$Cost_Price_March_2023 <- ifelse(mc_data$Orders_March_2023 == 0, 0, 
+                                            mc_data$Cost_Price_March_2023)
+mc_data$Cost_Price_April_2023 <- ifelse(mc_data$Orders_April_2023 == 0, 0, 
+                                            mc_data$Cost_Price_April_2023)
+
+```
+
+### replacing NA/s in sales with 0 where orders are 0 in Jan, Feb, March, April
+```{r}
+mc_data$Sales_January_2023 <- ifelse(mc_data$Orders_January_2023 == 0, 0, 
+                                            mc_data$Sales_January_2023)
+mc_data$Sales_February_2023 <- ifelse(mc_data$Orders_February_2023 == 0, 0, 
+                                            mc_data$Sales_February_2023)
+mc_data$Sales_March_2023 <- ifelse(mc_data$Orders_March_2023 == 0, 0, 
+                                            mc_data$Sales_March_2023)
+mc_data$Sales_April_2023 <- ifelse(mc_data$Orders_April_2023 == 0, 0, 
+                                            mc_data$Sales_April_2023)
+
+```
+
+
+### filtering out entries where Cost Price, sales, and orders are 0 in Jan, Feb, March, April
+```{r}
+filtered_mc_data <- subset(mc_data, !ifelse(Cost_Price_January_2023 == 0 & Cost_Price_February_2023 == 0 & Cost_Price_March_2023 == 0 & Cost_Price_April_2023 == 0 & 
+                                              Sales_January_2023 == 0 & Sales_February_2023 == 0 & Sales_March_2023 == 0 & Sales_April_2023 == 0 &
+                                              Orders_January_2023 == 0 & Orders_February_2023 == 0 & Orders_March_2023 == 0 & Orders_April_2023 == 0,
+                                            TRUE, FALSE))
+```
+
+### Replacing any other N/A with 0
+```{r}
+mercy_corps_data <- replace(filtered_mc_data, is.na(filtered_mc_data), 0)
+```
+
+
+### Calculating the markup 
+```{r}
+mercy_corps_data = mercy_corps_data %>% mutate(Markup = round(Total_Net_Earnings  / Product_Price * 100, 2))
+
+```
+
+### identifying resellers who's markup is below 10% calculating the final markup for each reseller 
+```{r}
+mercy_corps_data <- mercy_corps_data %>%
+  mutate(Adjusted_Markup = ifelse(Markup < 10, 35, Markup))
+```
+
+### calculating total cost per reseller
+```{r}
+mercy_corps_data <- mercy_corps_data %>%
+  mutate(total_cost = Cost_Price_January_2023+Cost_Price_February_2023+Cost_Price_March_2023+Cost_Price_April_2023)
+```
+
+### calculating total sales per reseller
+```{r}
+mercy_corps_data <- mercy_corps_data %>%
+  mutate(total_sales = Sales_January_2023+Sales_February_2023+Sales_March_2023+Sales_April_2023)
+```
+
+### calculating the total orders per reseller
+```{r}
+mercy_corps_data <- mercy_corps_data %>%
+  mutate(total_orders = Orders_January_2023+Orders_February_2023+Orders_March_2023+Orders_April_2023)
+```
+
+
+### replacing NAN in the data with NA
+```{r}
+mercy_corps_data <- replace(mercy_corps_data, mercy_corps_data == "NaN", NA)
+```
+
+
+### writing the clean data
+```{r}
+write.csv(mercy_corps_data, file = "Mercy Corps clean data.csv ", row.names = FALSE)
+```
+
+## Analysis
+### 1. Distribution of resellers by markup category (before the adjustment)
+```{r}
+## creating the categories
+mercy_corps_data <- mercy_corps_data %>% mutate(Markup_category = ifelse(Markup < 10, "Less than 10",
+                                                                         ifelse(Markup >= 10 & Markup < 35, "less than 35 and greater than 10",
+                                                                                ifelse(Markup == 35, "35",
+                                                                                       ifelse(Markup > 35, "Greater than 35", Markup)))))
+
+# ordering the values of the markup category
+mercy_corps_data$Markup_category <- factor(mercy_corps_data$Markup_category, levels = c("Less than 10", "less than 35 and greater than 10", "35", "Greater than 35"))
+
+## creating the graph
+pallet <-  c("#A6CEE3","#1F78B4","#33A02C","#FB9A99","#E31A1C","#FDBF6F")
+
+mytheme <- theme(legend.position = "bottom", legend.direction = "horizontal",
+                 legend.title = element_blank(),
+                 plot.title = element_text(family="Source Sans Pro Semibold", size = rel(1.5), hjust = 0.5),
+                 plot.subtitle = element_text(size = rel(1.4), hjust = 0.5),
+                 axis.text = element_text(family = "Source Sans Pro", size = rel(1.2)),
+                 axis.title = element_text(family = "Source Sans Pro", size = rel(1.3)))
+
+
+ggplot(mercy_corps_data, aes(x = Markup_category, fill = Markup_category)) +
+  geom_bar() +
+  labs(x = "Markup Category", y = "Count", title = "Distribution of resellers by Markup Category") +
+  scale_fill_manual(values = pallet) +
+  geom_text(stat = "count", aes(label = stat(count)), vjust = -0.25, size = 3, position = position_dodge(0.9)) +
+  mytheme +
+  theme_void()
+
+```
+
+
+### 2. Summary statistics: 
+```{r}
+# computing a summary of the data
+summary_data <- print(kableExtra::kable_styling(knitr::kable(summary(mercy_corps_data),bootstrap_options=  "striped", full_width  =  F)))
+```
+
+
+
+### 3. Linear regression to test if there is a relationship between number of orders and earnings made
+```{r}
+library(broom)
+orders_earning_relationship <-lm(total_orders ~Total_Net_Earnings_USD  , data = mercy_corps_data)
+
+summary(orders_earning_relationship)
+```
+
+Explanation:
+
+- There is a statistically significant relationship between number of orders and the total earnings made,
+that is, on average, a unit increase in the number of orders leads to an increase in sales by 0.08 USD.
+
+
+### 4.Mean of orders:
+```{r}
+# Computing the mean values
+mean_orders_Jan <- sprintf("%.2f", mean(mercy_corps_data$Orders_January_2023))
+mean_orders_Feb <- sprintf("%.2f", mean(mercy_corps_data$Orders_February_2023))
+mean_orders_March <- sprintf("%.2f", mean(mercy_corps_data$Orders_March_2023))
+mean_orders_April <- sprintf("%.2f", mean(mercy_corps_data$Orders_April_2023))
+
+# Create the string
+string_means <- c("January", mean_orders_Jan,
+                  "February", mean_orders_Feb,
+                  "March", mean_orders_March,
+                  "April", mean_orders_April)
+
+# Convert the string to a data frame
+df_means <- data.frame(V1 = string_means[seq(1, length(string_means), by = 2)],
+                       V2 = as.numeric(string_means[seq(2, length(string_means), by = 2)]))
+
+# renaming the column names
+colnames(df_means) <- c("month", "means")
+
+# ordering the values of the month colunm
+df_means$month <- factor(df_means$month, levels = c("January", "February", "March", "April"))
+
+```
+
+### 5. visualizing the means
+```{r}
+## setting theme
+mytheme <- theme(legend.position = "bottom", legend.direction = "horizontal",
+                 legend.title = element_blank(),
+                 plot.title = element_text(family="Source Sans Pro Semibold", size = rel(1.5), hjust = 0.5),
+                 plot.subtitle = element_text(size = rel(1.4), hjust = 0.5),
+                 axis.text = element_text(family = "Source Sans Pro", size = rel(1.2)),
+                 axis.title = element_text(family = "Source Sans Pro", size = rel(1.3)))
+
+ggplot(df_means, aes(x = month, y = means)) +
+  geom_bar(stat = "identity", fill = "#1F78B4") +
+  labs(x = "Month", y = "Means", title = "Mean Orders by Month") +
+  geom_text(aes_string(label = "means"),vjust = -0.25, size = 3,position = position_dodge(0.9)) +
+  mytheme + theme_void()
+
+
+```
+
+
+
+Interpretation
+
+From the linear regression above which showed that There is a statistically significant relationship between number of orders and the total earnings made, the orders made in January are the ones whic contributed most to the total earnings
+
+
+
+
+
+### 6.Correlation analysis:
+```{r}
+# creating a subset of the data, which I need for performing correlation 
+corr_data <- data.frame(mercy_corps_data$total_cost,mercy_corps_data$total_sales,mercy_corps_data$total_orders, mercy_corps_data$Total_Net_Earnings)
+
+# Perform correlation analysis
+correlation_matrix <- cor(corr_data)
+
+# Print correlation coefficients
+
+summary_data <- print(kableExtra::kable_styling(knitr::kable(correlation_matrix),bootstrap_options=  "striped", full_width  =  F))
+```
+
+Explanation
+
+1. For the "total_cost" variable:
+
+It has a perfect positive correlation with itself (coefficient = 1), which is expected.
+It shows a strong positive correlation with "total_sales" (coefficient = 0.9957838), indicating a very strong linear relationship. As the total cost increases, the total sales also tend to increase almost perfectly in a linear fashion.
+It exhibits a moderate positive correlation with "total_orders" (coefficient = 0.7198276), suggesting a moderately strong linear relationship. As the total cost increases, the total orders tend to increase, but not as strongly as with total sales.
+It demonstrates a weak positive correlation with "Total_Net_Earnings" (coefficient = 0.3567478), implying a relatively weak linear relationship. As the total cost increases, the total net earnings also tend to increase, but the relationship is not very strong.
+
+
+2. For the "total_sales" variable:
+
+It has a perfect positive correlation with itself (coefficient = 1), which is expected.
+It displays a strong positive correlation with "total_cost" (coefficient = 0.9957838), indicating a very strong linear relationship. As the total sales increase, the total cost also tends to increase almost perfectly in a linear fashion.
+It indicates a moderate positive correlation with "total_orders" (coefficient = 0.7628769), suggesting a moderately strong linear relationship. As the total sales increase, the total orders tend to increase, but not as strongly as with total cost.
+It shows a weak positive correlation with "Total_Net_Earnings" (coefficient = 0.4126039), implying a relatively weak linear relationship. As the total sales increase, the total net earnings also tend to increase, but the relationship is not very strong.
+
+
+3. For the "total_orders" variable:
+
+It has a perfect positive correlation with itself (coefficient = 1), which is expected.
+It suggests a moderate positive correlation with "total_cost" (coefficient = 0.7198276), indicating a moderately strong linear relationship. As the total orders increase, the total cost tends to increase, but the relationship is not as strong as with total sales.
+It indicates a moderate positive correlation with "total_sales" (coefficient = 0.7628769), suggesting a moderately strong linear relationship. As the total orders increase, the total sales also tend to increase.
+It demonstrates a strong positive correlation with "Total_Net_Earnings" (coefficient = 0.6928833), suggesting a relatively strong linear relationship. As the total orders increase, the total net earnings also tend to increase.
+
+
+4.For the "Total_Net_Earnings" variable:
+
+It has a perfect positive correlation with itself (coefficient = 1), which is expected.
+It exhibits a weak positive correlation with "total_cost" (coefficient = 0.3567478), implying a relatively weak linear relationship. As the total net earnings increase, the total cost also tends to increase, but the relationship is not very strong.
+It shows a weak positive correlation with "total_sales" (coefficient = 0.4126039), implying a relatively weak linear relationship. As the total net earnings increase, the total sales also tend to increase, but the relationship is not very strong.
+
+
+
+
+
+
